@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0218">
+<title>Tko se smije, zlo ne misli</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--g:#22b14c;--r:#e0212a;--ink:#0b0b0f}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;height:100dvh;overflow:hidden;background:var(--ink);color:#fff;-webkit-tap-highlight-color:transparent;font-family:"Archivo Black","Arial Black",Impact,sans-serif}
+#stage{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 40%,#2a2a33,var(--ink) 75%)}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:none}
+#stage.live video{display:block}
+.logo{font-family:"Archivo Black","Arial Black",Impact,sans-serif;text-transform:uppercase;white-space:nowrap;color:var(--g);letter-spacing:.01em;font-size:min(4.2vw,2.6rem);line-height:1.1;text-shadow:.03em .03em 0 var(--r),.06em .06em 0 var(--r),.09em .09em 0 var(--r),.12em .12em 0 var(--r)}
+.ui{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:max(12px,env(safe-area-inset-top)) 10px max(12px,env(safe-area-inset-bottom));pointer-events:none}
+.ui>*{pointer-events:auto}
+.top{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.count{font-size:min(3.4vw,1.1rem);color:var(--g);text-transform:uppercase;text-shadow:.05em .05em 0 var(--r),.1em .1em 0 var(--r)}
+.count b{font-weight:400;font-size:1.3em}
+.mid{text-align:center;pointer-events:none;position:absolute;left:10px;right:10px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 96px)}
+#stage.vend .mid{visibility:hidden}
+#status{display:block;text-transform:uppercase;font-family:"Archivo Black","Arial Black",Impact,sans-serif;font-size:clamp(1rem,5.4vw,2.4rem);line-height:1.15;letter-spacing:.01em;color:rgba(34,177,76,.28);-webkit-text-stroke:.03em var(--g);text-shadow:.04em .04em 0 rgba(224,33,42,.55),.08em .08em 0 rgba(224,33,42,.55)}
+.bar{display:none;width:min(240px,60%);height:4px;margin:10px auto 0;background:#fff4;border-radius:9px;overflow:hidden}
+.bar div{height:100%;width:0;background:#fff;transition:width .08s linear}
+.hint{margin-top:10px;font:400 .8rem "Archivo Black","Arial Black",sans-serif;text-transform:uppercase;color:#fff;text-shadow:0 1px 4px #000}
+.bottom{display:flex;flex-direction:column;gap:8px;align-items:center}
+.row{display:flex;gap:10px;justify-content:center}
+button{font:400 .8rem "Archivo Black","Arial Black",sans-serif;letter-spacing:.06em;padding:10px 16px;border:2px solid var(--g);background:#0006;color:#fff;border-radius:4px;cursor:pointer}
+button.main{background:var(--g);color:#06220e;border:0;font-size:1rem;padding:16px 30px;box-shadow:.2em .2em 0 var(--r)}
+button[hidden]{display:none}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#err{color:#fff;background:#0009;border-radius:6px;padding:0;font:.85rem system-ui,sans-serif;text-align:center;max-width:560px}
+#err:not(:empty){padding:8px 12px}
+.intro{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;pointer-events:none}
+#stage.live .intro{display:none}
+.intro p{max-width:360px;color:#ddd;font:1rem/1.5 system-ui,sans-serif;margin:0}
+#vendeta{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;z-index:5}
+#vendeta.show{display:flex;animation:in .22s ease-out}
+#vendeta h2{margin:0;font-weight:400;text-transform:uppercase;font-size:min(15vw,28vh);line-height:1;color:var(--g);opacity:.88;text-shadow:.03em .03em 0 var(--r),.06em .06em 0 var(--r),.09em .09em 0 var(--r),.12em .12em 0 var(--r);transform:skewX(-4deg)}
+@keyframes in{from{opacity:0;transform:scale(1.12)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#vendeta.show{animation:none}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="video" autoplay muted playsinline></video>
+  <div class="intro"><p>Your front camera starts by itself. Tap Allow when your phone asks, then smile for one second.</p></div>
+  <div class="ui">
+    <div class="top"><div class="logo">Tko se smije, zlo ne misli</div><div class="count">Smiles <b id="count">0</b></div></div>
+    <div class="mid"><span id="status">Starting camera...</span><div class="bar"><div id="bar"></div></div><div id="hint" class="hint"></div></div>
+    <div class="bottom">
+      <div id="err" role="status" aria-live="polite"></div>
+      <div class="row">
+        <button class="main" id="startBtn" hidden>ALLOW CAMERA</button>
+        <button id="pauseBtn" hidden>PAUSE</button>
+        <button id="resetBtn" hidden>RESET</button>
+      </div>
+    </div>
+  </div>
+  <div id="vendeta"><h2>VENDETA</h2></div>
+</div>
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const T = [
+ {n:"Srpski",l:"sr-RS",t:"Biti umetnik znači živeti kao umetnik. To mogu samo odabrani. To nije stvar skupe garderobe niti besnih automobila niti nekih kućerina nego je to stvar DUHA, a duh je uvek biran od strane Boga, prema tome - retko ko može da bude IZABRAN, a kamoli da se nazove umetnikom. Umetnik mora da ima posebnu VIJUGU, pa sa tom vijugom da se bavi raznim oblastima umetnosti."},
+ {n:"Italiano",l:"it-IT",t:"Essere artista significa vivere da artista. Possono farlo solo gli eletti. Non è questione di guardaroba costoso, né di auto furiose, né di ville, ma di SPIRITO, e lo spirito è sempre scelto da Dio; perciò quasi nessuno può essere SCELTO, figuriamoci chiamarsi artista. L'artista deve avere uno speciale ghiribizzo, e con quel ghiribizzo dedicarsi a vari campi dell'arte."},
+ {n:"Español",l:"es-ES",t:"Ser artista significa vivir como un artista. Eso solo pueden hacerlo los elegidos. No es cuestión de ropa cara, ni de coches furiosos, ni de mansiones, sino de ESPÍRITU, y el espíritu siempre es escogido por Dios; por lo tanto, casi nadie puede ser ELEGIDO, y mucho menos llamarse artista. El artista debe tener un giro especial en la mente, y con ese giro dedicarse a diversos campos del arte."},
+ {n:"Português",l:"pt-PT",t:"Ser artista significa viver como artista. Isso só os escolhidos podem. Não é uma questão de guarda-roupa caro, nem de carros furiosos, nem de mansões, mas de ESPÍRITO, e o espírito é sempre escolhido por Deus; portanto, quase ninguém pode ser ESCOLHIDO, quanto mais chamar-se artista. O artista tem de ter uma volta especial na cabeça, e com essa volta dedicar-se a várias áreas da arte."},
+ {n:"Deutsch",l:"de-DE",t:"Künstler zu sein bedeutet, wie ein Künstler zu leben. Das können nur Auserwählte. Es geht nicht um teure Garderobe, wilde Autos oder irgendwelche Villen, sondern um den GEIST, und der Geist wird immer von Gott erwählt; deshalb kann kaum jemand AUSERWÄHLT sein, geschweige denn sich Künstler nennen. Ein Künstler muss eine besondere Windung im Kopf haben und sich mit dieser Windung in verschiedenen Bereichen der Kunst betätigen."},
+ {n:"English",l:"en-US",t:"To be an artist means to live as an artist. Only the chosen can do that. It is not a matter of expensive clothes, furious cars or some mansions, but a matter of SPIRIT, and the spirit is always chosen by God; therefore, hardly anyone can be CHOSEN, let alone call themselves an artist. An artist must have a special twist in the mind, and with that twist pursue various fields of art."},
+ {n:"中文",l:"zh-CN",t:"做艺术家，意味着像艺术家一样生活。只有被选中的人才能做到。这与昂贵的衣橱、狂野的汽车或豪宅无关，而是关乎精神；而精神永远由上帝来选择，因此，能够被选中的人少之又少，更谈不上称自己为艺术家。艺术家必须有一种特别的怪脑回路，带着这种回路投身于各个艺术领域。"},
+ {n:"日本語",l:"ja-JP",t:"芸術家であるとは、芸術家として生きることだ。それができるのは選ばれた者だけである。高価な衣装や猛々しい車、豪邸の問題ではなく、精神の問題であり、精神は常に神によって選ばれる。だから、選ばれる者はほとんどおらず、芸術家を名乗ることなどなおさらできない。芸術家には特別なひねりがなければならず、そのひねりをもって、さまざまな芸術分野に取り組むのだ。"},
+ {n:"Türkçe",l:"tr-TR",t:"Sanatçı olmak, sanatçı gibi yaşamak demektir. Bunu yalnızca seçilmişler yapabilir. Bu, pahalı kıyafetlerin, çılgın arabaların ya da şatafatlı köşklerin değil, RUHUN meselesidir; ruhu ise her zaman Tanrı seçer; bu yüzden SEÇİLEBİLEN çok azdır, kendine sanatçı demek bir yana. Sanatçının özel bir kıvrımı olmalı ve bu kıvrımla sanatın çeşitli alanlarıyla uğraşmalıdır."},
+ {n:"Ελληνικά",l:"el-GR",t:"Το να είσαι καλλιτέχνης σημαίνει να ζεις ως καλλιτέχνης. Αυτό μπορούν να το κάνουν μόνο οι εκλεκτοί. Δεν είναι θέμα ακριβής γκαρνταρόμπας, ούτε λυσσασμένων αυτοκινήτων, ούτε κάποιων μεγάρων, αλλά θέμα ΠΝΕΥΜΑΤΟΣ, και το πνεύμα το διαλέγει πάντα ο Θεός· επομένως, ελάχιστοι μπορούν να είναι ΕΚΛΕΚΤΟΙ, πόσο μάλλον να αποκαλούνται καλλιτέχνες. Ο καλλιτέχνης πρέπει να έχει μια ιδιαίτερη στροφή στο μυαλό και με αυτήν να καταπιάνεται με διάφορους τομείς της τέχνης."},
+ {n:"العربية",l:"ar-SA",rtl:1,t:"أن تكون فنانًا يعني أن تعيش كفنان. وهذا لا يقدر عليه إلا المختارون. ليس الأمر مسألة ثياب غالية ولا سيارات جامحة ولا قصور، بل هو مسألة الروح، والروح يختارها الله دائمًا؛ لذلك قلّما يكون أحد مختارًا، فضلًا عن أن يُسمّى فنانًا. على الفنان أن يمتلك انعطافة خاصة في عقله، وبهذه الانعطافة يخوض مجالات الفن المختلفة."},
+ {n:"Latina",l:"la",v:"it-IT",t:"Artificem esse est ut artifex vivere. Hoc soli electi possunt. Non est res vestis pretiosae neque currus furentis neque villarum quarundam, sed res SPIRITUS, et spiritus semper a Deo eligitur; itaque vix quisquam ELIGI potest, nedum artifex appellari. Artifex peculiarem quandam flexuram habere debet, et cum ea flexura variis artium campis operam dare."},
+ {n:"Français",l:"fr-FR",t:"Être artiste, c'est vivre en artiste. Seuls les élus le peuvent. Ce n'est pas une affaire de garde-robe coûteuse, ni de voitures furieuses, ni de villas, mais une affaire d'ESPRIT, et l'esprit est toujours choisi par Dieu ; par conséquent, presque personne ne peut être ÉLU, encore moins se dire artiste. L'artiste doit avoir un tour d'esprit particulier, et avec ce tour d'esprit s'adonner à divers domaines de l'art."}
+];
+
+
+// ===== PUT YOUR OWN TEXT HERE: spoken in Serbian after every full cycle of 13 languages =====
+const ANTHEM_TEXT = "Vendeta, vendeta, smejem se ja. Vendeta, vendeta, smeješ se ti. Vendeta, vendeta, smejemo se mi!";
+const ANTHEM = {n:"Srpski",l:"sr-RS",t:ANTHEM_TEXT};
+// ============================================================================================
+let queue=[],first=true,afterCycle=false;
+function shuf(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function nextItem(){
+ if(afterCycle){afterCycle=false;return ANTHEM}
+ if(!queue.length){
+  queue=[T[0],...shuf(T.slice(1))];first=false;
+ }
+ const it=queue.shift();
+ if(!queue.length)afterCycle=true;
+ return it;
+}
+
+const $=id=>document.getElementById(id);
+const video=$('video'),stage=$('stage'),startBtn=$('startBtn'),pauseBtn=$('pauseBtn'),resetBtn=$('resetBtn');
+let stream,landmarker,modelPromise,running=false,paused=false,busy=false,raf=0,smileStart=0,released=true,count=0,lastTime=-1,vTimer=0;
+
+const status=s=>$('status').textContent=s, showError=s=>$('err').textContent=s;
+
+function voiceFor(code){
+ const v=speechSynthesis.getVoices(),p=code.split('-')[0].toLowerCase();
+ return v.find(x=>x.lang.replace('_','-').toLowerCase()===code.toLowerCase())||v.find(x=>x.lang.toLowerCase().startsWith(p))||null;
+}
+function showVendeta(){
+ const el=$('vendeta');stage.classList.add('vend');el.classList.add('show');if(navigator.vibrate)navigator.vibrate([60,40,60]);
+ clearTimeout(vTimer);
+ vTimer=setTimeout(()=>{el.classList.remove('show');stage.classList.remove('vend');busy=false;status('Relax, then smile again');},3200);
+}
+function onSmile(){
+ busy=true;released=false;count++;$('count').textContent=count;
+ const item=nextItem();
+  status('Smile detected!');$('bar').style.width='0%';
+ let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(safety);showVendeta();};
+ const safety=setTimeout(finish,Math.max(6000,item.t.length*110));
+ if(!('speechSynthesis' in window)){setTimeout(finish,2500);return;}
+ speechSynthesis.cancel();
+ const u=new SpeechSynthesisUtterance(item.t);
+ const code=item.v||item.l;u.lang=code;u.rate=.95;
+ const v=voiceFor(code);if(v)u.voice=v;
+ u.onend=finish;u.onerror=ev=>{if(ev&&ev.error==='not-allowed'){audioOk=false;$('hint').textContent='Tap the screen once to enable sound'}finish()};
+ showError(v?'':'No '+item.n+' voice on this phone, so the reading may sound off.');
+ speechSynthesis.speak(u);
+}
+function score(c){const f=n=>c.find(x=>x.categoryName===n)?.score||0;return(f('mouthSmileLeft')+f('mouthSmileRight'))/2}
+function loop(){
+ if(!running||paused)return;
+ if(video.readyState>=2&&video.currentTime!==lastTime){
+  lastTime=video.currentTime;
+  const r=landmarker.detectForVideo(video,performance.now());
+  const c=r.faceBlendshapes?.[0]?.categories;
+  if(!busy){
+   if(!c){status('Move your face closer');smileStart=0}
+   else if(score(c)>.48){
+    if(released){
+     if(!smileStart)smileStart=performance.now();
+     const h=Math.min(1,(performance.now()-smileStart)/1000);
+     $('bar').style.width=h*100+'%';status('Hold the smile...');
+     if(h>=1)onSmile();
+    }
+   }else{smileStart=0;released=true;$('bar').style.width='0%';status('Waiting for your smile');}
+  }
+ }
+ raf=requestAnimationFrame(loop);
+}
+function load(){
+ return modelPromise||(modelPromise=(async()=>{
+  const fs=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  const o=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:d},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true});
+  try{return await FaceLandmarker.createFromOptions(fs,o('GPU'))}catch(e){return await FaceLandmarker.createFromOptions(fs,o('CPU'))}
+ })());
+}
+let audioOk=false,wake=null;
+function unlock(){
+ if(audioOk)return;audioOk=true;$('hint').textContent='';
+ try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}
+}
+['pointerdown','touchend','click','keydown'].forEach(ev=>addEventListener(ev,unlock,{passive:true}));
+async function getCam(){
+ try{return await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user'}})}
+ catch(e){if(e.name==='OverconstrainedError'||e.name==='NotFoundError')return await navigator.mediaDevices.getUserMedia({audio:false,video:true});throw e}
+}
+async function start(){
+ showError('');startBtn.hidden=true;status('Starting camera...');
+ try{
+  if(!window.isSecureContext)throw new Error('Open this page through its https address.');
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('This browser cannot use the camera. Try Chrome or Safari.');
+  if(!stream){stream=await getCam();video.srcObject=stream;await video.play();stage.classList.add('live')}
+  try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}
+  status('Loading smile detector...');
+  landmarker=await load();
+  running=true;paused=false;busy=false;released=true;smileStart=0;lastTime=-1;
+  pauseBtn.hidden=false;resetBtn.hidden=false;
+  status('Waiting for your smile');
+  if(!audioOk)$('hint').textContent='Tap the screen once to enable sound';
+  loop();
+ }catch(e){
+  let m=e.message||'Something went wrong.';
+  if(e.name==='NotAllowedError'||e.name==='SecurityError')m='Camera is blocked. Tap the lock or camera icon in the address bar, set Camera to Allow, then press the button.';
+  if(e.name==='NotFoundError')m='No camera found on this device.';
+  if(e.name==='NotReadableError')m='The camera is used by another app. Close it and try again.';
+  status('Camera is off');showError(m);startBtn.hidden=false;startBtn.textContent='ALLOW CAMERA';
+ }
+}
+function pause(){
+ if(!running)return;paused=!paused;
+ if(paused){cancelAnimationFrame(raf);speechSynthesis.cancel();pauseBtn.textContent='RESUME';status('Paused')}
+ else{lastTime=-1;smileStart=0;pauseBtn.textContent='PAUSE';status('Waiting for your smile');loop()}
+}
+function reset(){
+ speechSynthesis.cancel();clearTimeout(vTimer);$('vendeta').classList.remove('show');stage.classList.remove('vend');
+ count=0;$('count').textContent='0';busy=false;released=true;smileStart=0;$('bar').style.width='0%';queue=[];first=true;afterCycle=false;status('Waiting for your smile');
+}
+
+function fitLogo(){
+ const el=document.querySelector('.logo');if(!el)return;
+ const W=el.parentElement.clientWidth;if(!W)return;
+ el.style.display='inline-block';el.style.fontSize='100px';
+ const w=el.getBoundingClientRect().width;
+ el.style.fontSize=(100*W/(w+12))+'px';
+}
+fitLogo();addEventListener('resize',fitLogo);addEventListener('orientationchange',()=>setTimeout(fitLogo,200));
+if(document.fonts){document.fonts.ready.then(fitLogo);document.fonts.load('400 40px "Archivo Black"').then(fitLogo).catch(()=>{});}
+setTimeout(fitLogo,800);
+startBtn.onclick=start;start();
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&running&&!paused){try{await video.play();if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}cancelAnimationFrame(raf);lastTime=-1;loop()}});
+pauseBtn.onclick=pause;resetBtn.onclick=reset;
+if('speechSynthesis' in window)speechSynthesis.onvoiceschanged=()=>{};
+addEventListener('pagehide',()=>{running=false;cancelAnimationFrame(raf);speechSynthesis.cancel();stream&&stream.getTracks().forEach(t=>t.stop())});
+</script>
+</body>
+</html>
